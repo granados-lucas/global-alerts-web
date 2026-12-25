@@ -8,6 +8,9 @@ COPY package.json pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile
 
 FROM deps AS build
+# Destino do rewrite de /api (só para uso sem balanceador, como no docker compose local); é gravado no build.
+ARG API_URL=http://api
+ENV API_URL=$API_URL
 COPY . .
 # O build não precisa da API nem de segredos (as páginas que leem a API são dinâmicas).
 RUN pnpm build
