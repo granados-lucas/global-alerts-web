@@ -1,0 +1,1034 @@
+openapi: 3.0.3
+info:
+  title: Global Alerts API
+  version: 0.1.0
+  description: |
+    Contrato da API do Global Alerts, reconstruído a partir do projeto original (`alert-state-machine`,
+    `reconstrucao/05-api.md`). Rotas marcadas com `x-new: true` não existem no original: são as leituras que
+    as páginas faziam direto no banco e que o frontend separado precisa por HTTP.
+
+    Convenções: JSON; sem cache; identidade pelo cabeçalho do SSO (`AUTH_USER_HEADER`, padrão `x-forwarded-email`),
+    usada só para a auditoria; nenhuma rota de gestão tem token; corpo de entrada até 64 KB.
+    **A prioridade do alerta é opcional** (ausente ou `null`); para a saúde, sem prioridade conta como P3.
+servers:
+  - url: /
+tags:
+  - { name: webhook }
+  - { name: alertas }
+  - { name: silencio }
+  - { name: aplicacoes }
+  - { name: jornadas }
+  - { name: combinacoes }
+  - { name: reconciliacao }
+  - { name: observabilidade }
+paths:
+  /api/webhooks:
+    post:
+      tags: [webhook]
+      summary: Webhook único de todas as ferramentas de monitoramento
+      description: |
+        Autenticação por `X-Webhook-Secret` ou HTTP Basic (segredo na senha). O corpo é lido como JSON
+        independente do `Content-Type` (o SNS envia `text/plain`). A fonte vem do campo `source` do corpo.
+        Resposta inclui `X-Request-Id`.
+      security: [{ webhookSecret: [] }, { webhookBasic: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: true, description: Formato próprio de cada fonte (reconstrucao/06 e 07). }
+      responses:
+        "200":
+          description: Processado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WebhookResult" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { description: "Segredo ausente ou errado, ou segredo do webhook não configurado", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "500": { $ref: "#/components/responses/Internal" }
+  /api/alerts:
+    get:
+      tags: [alertas]
+      summary: Lista alertas não arquivados, por id decrescente
+      parameters:
+        - { name: state, in: query, schema: { $ref: "#/components/schemas/AlertState" } }
+        - { name: application, in: query, schema: { type: string, maxLength: 100 } }
+        - { name: search, in: query, description: Parte do nome., schema: { type: string, maxLength: 100 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { name: before, in: query, description: Cursor (id), schema: { type: integer, minimum: 1 } }
+      responses:
+        "200":
+          description: Página de alertas
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/AlertListItem" } }
+                  nextCursor: { type: integer, nullable: true }
+        "400": { $ref: "#/components/responses/BadRequest" }
+    post:
+      tags: [alertas]
+      summary: Registra um alerta
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/CreateAlert" } } }
+      responses:
+        "201": { description: Criado, content: { application/json: { schema: { $ref: "#/components/schemas/AlertListItem" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /api/alerts/{id}:
+    parameters: [{ $ref: "#/components/parameters/Id" }]
+    get:
+      tags: [alertas]
+      summary: Detalhe do alerta
+      responses:
+        "200": { description: Detalhe, content: { application/json: { schema: { $ref: "#/components/schemas/AlertDetail" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [alertas]
+      summary: Atualiza o alerta (pelo menos um campo)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/UpdateAlert" } } }
+      responses:
+        "200": { description: Alerta atualizado, content: { application/json: { schema: { $ref: "#/components/schemas/AlertListItem" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [alertas]
+      summary: Arquiva o alerta (não apaga)
+      responses:
+        "200": { description: Alerta arquivado, content: { application/json: { schema: { $ref: "#/components/schemas/AlertListItem" } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/alerts/{id}/remediations:
+    parameters: [{ $ref: "#/components/parameters/Id" }]
+    post:
+      tags: [alertas]
+      summary: Cria uma remediação
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/OutboundCall" } } }
+      responses:
+        "201": { description: Criada, content: { application/json: { schema: { $ref: "#/components/schemas/Remediation" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/alerts/{id}/remediations/{remediationId}:
+    parameters:
+      - { $ref: "#/components/parameters/Id" }
+      - { name: remediationId, in: path, required: true, schema: { type: integer, minimum: 1 } }
+    patch:
+      tags: [alertas]
+      summary: Altera enabled, triggerStates ou timeoutMs (pelo menos um)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                enabled: { type: boolean }
+                triggerStates: { type: array, minItems: 1, items: { $ref: "#/components/schemas/AlertState" } }
+                timeoutMs: { type: integer, minimum: 100, maximum: 15000 }
+      responses:
+        "200": { description: Atualizada, content: { application/json: { schema: { $ref: "#/components/schemas/Remediation" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/alerts/{id}/mute:
+    parameters: [{ $ref: "#/components/parameters/Id" }]
+    post:
+      tags: [silencio]
+      summary: Silencia o monitor na fonte (prazo e motivo obrigatórios)
+      description: Chama a fonte antes de gravar; a tentativa é auditada, com sucesso ou falha.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [minutes, reason]
+              properties:
+                minutes: { type: integer, minimum: 1, maximum: 10080 }
+                reason: { type: string, minLength: 3, maxLength: 300 }
+                scope: { type: string, minLength: 1, maxLength: 200 }
+      responses:
+        "200":
+          description: Silenciado
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [mutedUntil, scope, reason, synced]
+                properties:
+                  mutedUntil: { type: string, format: date-time }
+                  scope: { type: string, nullable: true }
+                  reason: { type: string }
+                  synced: { $ref: "#/components/schemas/SyncedState" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "501": { $ref: "#/components/responses/NotImplemented" }
+        "502": { $ref: "#/components/responses/BadGateway" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/alerts/{id}/unmute:
+    parameters: [{ $ref: "#/components/parameters/Id" }]
+    post:
+      tags: [silencio]
+      summary: Reativa o monitor na fonte
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string, maxLength: 300 }
+                allScopes: { type: boolean, default: false }
+      responses:
+        "200":
+          description: Reativado
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [mutedUntil, synced]
+                properties:
+                  mutedUntil: { type: string, nullable: true, enum: [null] }
+                  synced: { $ref: "#/components/schemas/SyncedState" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "501": { $ref: "#/components/responses/NotImplemented" }
+        "502": { $ref: "#/components/responses/BadGateway" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/mute-operations:
+    get:
+      tags: [silencio]
+      summary: Operações de silêncio pendentes
+      responses:
+        "200":
+          description: Pendentes
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [pending]
+                properties:
+                  pending: { type: array, items: { $ref: "#/components/schemas/MuteOperation" } }
+  /api/mute-operations/recover:
+    post:
+      tags: [silencio]
+      summary: Reexecuta as operações pendentes há mais de 60 s
+      responses:
+        "200":
+          description: Resultado
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [found, succeeded, failed, errors]
+                properties:
+                  found: { type: integer }
+                  succeeded: { type: integer }
+                  failed: { type: integer }
+                  errors: { type: integer, description: Operações que seguiram pendentes (a próxima recuperação tenta de novo). }
+  /api/applications:
+    get:
+      tags: [aplicacoes]
+      summary: Aplicações com saúde, pior primeiro
+      responses:
+        "200":
+          description: Aplicações
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [applications]
+                properties:
+                  applications: { type: array, items: { $ref: "#/components/schemas/HealthSummary" } }
+  /api/applications/{name}:
+    get:
+      x-new: true
+      tags: [aplicacoes]
+      summary: Detalhe de uma aplicação (a página lia o banco direto)
+      parameters: [{ name: name, in: path, required: true, schema: { type: string, maxLength: 100 } }]
+      responses:
+        "200":
+          description: Aplicação, até 200 alertas e jornadas a que pertence
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [application, alerts, journeys]
+                properties:
+                  application: { $ref: "#/components/schemas/HealthSummary" }
+                  alerts: { type: array, items: { $ref: "#/components/schemas/AlertListItem" } }
+                  journeys: { type: array, items: { $ref: "#/components/schemas/JourneyRef" } }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/recent-changes:
+    get:
+      x-new: true
+      tags: [aplicacoes]
+      summary: Últimas mudanças de estado do sistema (tela inicial)
+      parameters: [{ name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 8 } }]
+      responses:
+        "200":
+          description: Mudanças, da mais recente para a mais antiga
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/RecentChange" } }
+  /api/state-machine:
+    get:
+      x-new: true
+      tags: [aplicacoes]
+      summary: Estados, eventos e transições (fonte única, consumida pelo grafo)
+      responses:
+        "200":
+          description: Tabela de transições
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [states, events, edges]
+                properties:
+                  states: { type: array, items: { $ref: "#/components/schemas/AlertState" } }
+                  events: { type: array, items: { type: string, enum: [recovered, warned, triggered, data_missing] } }
+                  edges:
+                    type: array
+                    items:
+                      type: object
+                      required: [from, event, to]
+                      properties:
+                        from: { $ref: "#/components/schemas/AlertState" }
+                        event: { type: string, enum: [recovered, warned, triggered, data_missing] }
+                        to: { $ref: "#/components/schemas/AlertState" }
+  /api/journeys:
+    get:
+      tags: [jornadas]
+      summary: Mapa de jornadas e aplicações sem jornada
+      responses:
+        "200":
+          description: Mapa
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [journeys, unassigned, totalApplications]
+                properties:
+                  journeys: { type: array, items: { $ref: "#/components/schemas/Journey" } }
+                  unassigned: { type: array, items: { $ref: "#/components/schemas/HealthSummary" } }
+                  totalApplications: { type: integer }
+    post:
+      tags: [jornadas]
+      summary: Cria uma jornada
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 100 }
+                description: { type: string, maxLength: 500, nullable: true }
+                applications: { type: array, maxItems: 200, default: [], items: { type: string, minLength: 1, maxLength: 100 } }
+      responses:
+        "201": { description: Criada, content: { application/json: { schema: { $ref: "#/components/schemas/JourneyRef" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /api/journeys/{id}:
+    parameters: [{ $ref: "#/components/parameters/Id" }]
+    get:
+      tags: [jornadas]
+      summary: Jornada e seus alertas ativos, mais graves primeiro (até 300)
+      responses:
+        "200":
+          description: Detalhe
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [journey, alerts]
+                properties:
+                  journey: { $ref: "#/components/schemas/Journey" }
+                  alerts: { type: array, maxItems: 300, items: { $ref: "#/components/schemas/AlertListItem" } }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [jornadas]
+      summary: Altera nome e/ou descrição
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                name: { type: string, minLength: 1, maxLength: 100 }
+                description: { type: string, maxLength: 500, nullable: true }
+      responses:
+        "200": { description: Atualizada, content: { application/json: { schema: { $ref: "#/components/schemas/JourneyRef" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+    delete:
+      tags: [jornadas]
+      summary: Remove só a jornada
+      responses:
+        "200":
+          description: Removida
+          content:
+            application/json:
+              schema: { type: object, required: [deleted], properties: { deleted: { type: boolean } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/journeys/{id}/applications:
+    parameters: [{ $ref: "#/components/parameters/Id" }]
+    put:
+      tags: [jornadas]
+      summary: Substitui o conjunto de aplicações da jornada
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [applications]
+              properties:
+                applications: { type: array, maxItems: 200, items: { type: string, minLength: 1, maxLength: 100 } }
+      responses:
+        "200":
+          description: Conjunto atual
+          content:
+            application/json:
+              schema: { type: object, required: [applications], properties: { applications: { type: array, items: { type: string } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/combinations:
+    get:
+      tags: [combinacoes]
+      summary: Combinações (alert primeiro, depois pending, depois ok)
+      parameters: [{ name: includeArchived, in: query, schema: { type: boolean, default: false } }]
+      responses:
+        "200":
+          description: Combinações
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/CombinationView" } }
+    post:
+      tags: [combinacoes]
+      summary: Cria e já avalia a combinação
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/CreateCombination" } } }
+      responses:
+        "201": { description: Criada, content: { application/json: { schema: { $ref: "#/components/schemas/Combination" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /api/combinations/evaluate:
+    post:
+      tags: [combinacoes]
+      summary: Reavalia todas as combinações (chamada pelo avaliador periódico)
+      description: Grava o heartbeat e executa as automações depois da resposta. Sem corpo.
+      responses:
+        "200":
+          description: Resultado
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [evaluated, changed]
+                properties:
+                  evaluated: { type: integer }
+                  changed: { type: integer }
+                  failed: { type: integer, description: Combinações cuja avaliação falhou e foi desfeita. }
+  /api/combinations/{id}:
+    parameters: [{ $ref: "#/components/parameters/Id" }]
+    get:
+      tags: [combinacoes]
+      summary: Combinação com componentes, automações, execuções (20) e auditoria (50)
+      responses:
+        "200": { description: Detalhe, content: { application/json: { schema: { $ref: "#/components/schemas/CombinationDetail" } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [combinacoes]
+      summary: Altera a combinação (pelo menos um campo) e reavalia na hora
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/UpdateCombination" } } }
+      responses:
+        "200": { description: Atualizada, content: { application/json: { schema: { $ref: "#/components/schemas/Combination" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+    delete:
+      tags: [combinacoes]
+      summary: Arquiva a combinação (não apaga)
+      responses:
+        "200": { description: Arquivada, content: { application/json: { schema: { $ref: "#/components/schemas/Combination" } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/combinations/{id}/automations:
+    parameters: [{ $ref: "#/components/parameters/Id" }]
+    post:
+      tags: [combinacoes]
+      summary: Cria uma automação (gatilhos só alert e ok)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/Automation" } } }
+      responses:
+        "201": { description: Criada, content: { application/json: { schema: { $ref: "#/components/schemas/AutomationView" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/combinations/{id}/automations/{automationId}:
+    parameters:
+      - { $ref: "#/components/parameters/Id" }
+      - { name: automationId, in: path, required: true, schema: { type: integer, minimum: 1 } }
+    patch:
+      tags: [combinacoes]
+      summary: Altera qualquer campo da automação (o resultado é revalidado por inteiro)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                name: { type: string, minLength: 1, maxLength: 100 }
+                mode: { type: string, enum: [webhook, api] }
+                url: { type: string, format: uri }
+                method: { type: string, enum: [GET, POST, PUT, PATCH, DELETE] }
+                headers: { $ref: "#/components/schemas/Headers" }
+                bodyTemplate: { type: string, maxLength: 4000, nullable: true }
+                timeoutMs: { type: integer, minimum: 100, maximum: 15000 }
+                enabled: { type: boolean }
+                triggerStates: { type: array, minItems: 1, items: { type: string, enum: [alert, ok] } }
+      responses:
+        "200": { description: Atualizada, content: { application/json: { schema: { $ref: "#/components/schemas/AutomationView" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { description: Automação inexistente ou de outra combinação, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /api/reconciliation:
+    get:
+      tags: [reconciliacao]
+      summary: Últimas 20 execuções
+      responses:
+        "200":
+          description: Execuções
+          content:
+            application/json:
+              schema: { type: object, required: [runs], properties: { runs: { type: array, items: { $ref: "#/components/schemas/ReconciliationRun" } } } }
+    post:
+      tags: [reconciliacao]
+      summary: Inicia uma reconciliação com o estado real dos monitores na fonte
+      requestBody:
+        content: { application/json: { schema: { $ref: "#/components/schemas/ReconcileOptions" } } }
+      responses:
+        "202":
+          description: Iniciada
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, status, dryRun]
+                properties:
+                  id: { type: integer }
+                  status: { type: string, enum: [running] }
+                  dryRun: { type: boolean }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "501": { $ref: "#/components/responses/NotImplemented" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/reconciliation/{id}:
+    parameters: [{ $ref: "#/components/parameters/Id" }]
+    get:
+      tags: [reconciliacao]
+      summary: Uma execução
+      responses:
+        "200": { description: Execução, content: { application/json: { schema: { $ref: "#/components/schemas/ReconciliationRun" } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/status:
+    get:
+      x-new: true
+      tags: [observabilidade]
+      summary: Estado da própria aplicação (tela /status), lido do banco
+      responses:
+        "200": { description: Telemetria, content: { application/json: { schema: { $ref: "#/components/schemas/Telemetry" } } } }
+  /api/health/live:
+    get:
+      tags: [observabilidade]
+      summary: Liveness, sem tocar o banco
+      responses:
+        "200": { description: Vivo, content: { application/json: { schema: { $ref: "#/components/schemas/HealthStatus" } } } }
+  /api/health:
+    get:
+      tags: [observabilidade]
+      summary: Readiness (`select 1`)
+      responses:
+        "200": { description: Pronto, content: { application/json: { schema: { $ref: "#/components/schemas/HealthStatus" } } } }
+        "503": { description: Banco indisponível, content: { application/json: { schema: { $ref: "#/components/schemas/HealthStatus" } } } }
+  /api/metrics:
+    get:
+      tags: [observabilidade]
+      summary: Métricas no formato Prometheus
+      responses:
+        "200": { description: Texto Prometheus, content: { text/plain: { schema: { type: string } } } }
+components:
+  securitySchemes:
+    webhookSecret: { type: apiKey, in: header, name: X-Webhook-Secret }
+    webhookBasic: { type: http, scheme: basic, description: Usuário ignorado; o segredo vai na senha. }
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      description: Inteiro positivo de até 15 dígitos; senão 400 `invalid id`.
+      schema: { type: integer, minimum: 1, maximum: 999999999999999 }
+  responses:
+    BadRequest: { description: Validação ou regra de entrada, content: { application/json: { schema: { $ref: "#/components/schemas/ValidationError" } } } }
+    NotFound: { description: Não encontrado, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+    Conflict: { description: Já existe ou operação em andamento, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+    PayloadTooLarge: { description: Corpo maior que 64 KB, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+    NotImplemented: { description: A fonte não suporta a ação, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+    BadGateway: { description: "Falha da API da fonte (credencial, limite, rede)", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+    Unavailable: { description: Recurso desligado por falta de configuração, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+    Internal: { description: Erro inesperado, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
+    ValidationError:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string, example: validation failed }
+        issues:
+          type: array
+          items:
+            type: object
+            required: [path, message]
+            properties:
+              path: { type: string, example: application }
+              message: { type: string }
+    AlertState: { type: string, enum: [ok, warn, alert, no_data] }
+    NullableAlertState: { type: string, nullable: true, enum: [ok, warn, alert, no_data, null] }
+    Priority:
+      type: integer
+      minimum: 1
+      maximum: 5
+      nullable: true
+      description: Opcional. 1 é a mais alta. Ausente ou null conta como P3 na saúde.
+    Provider: { type: string, enum: [datadog, cloudwatch, appdynamics, generic] }
+    WebhookResult:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [applied, unchanged, stale, ignored, duplicate, handshake] }
+        alertId: { type: integer }
+        state: { $ref: "#/components/schemas/AlertState" }
+        message: { type: string }
+    AlertListItem:
+      type: object
+      required: [id, name, state, application, provider, externalId, stateChangedAt]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        state: { $ref: "#/components/schemas/AlertState" }
+        priority: { $ref: "#/components/schemas/Priority" }
+        application: { type: string }
+        provider: { $ref: "#/components/schemas/Provider" }
+        externalId: { type: string }
+        stateChangedAt: { type: string, format: date-time }
+        archivedAt: { type: string, format: date-time, nullable: true }
+        mutedUntil: { type: string, format: date-time, nullable: true }
+    CreateAlert:
+      type: object
+      required: [externalId, name, application]
+      properties:
+        provider: { $ref: "#/components/schemas/Provider" }
+        externalId: { type: string, minLength: 1, maxLength: 200 }
+        name: { type: string, minLength: 1, maxLength: 200 }
+        application: { type: string, minLength: 1, maxLength: 100 }
+        priority: { $ref: "#/components/schemas/Priority" }
+        tags: { type: array, maxItems: 50, default: [], items: { type: string, maxLength: 200 } }
+        link: { type: string, format: uri, nullable: true, description: Só http ou https. }
+        remediations: { type: array, maxItems: 10, default: [], items: { $ref: "#/components/schemas/OutboundCall" } }
+    UpdateAlert:
+      type: object
+      minProperties: 1
+      properties:
+        name: { type: string, minLength: 1, maxLength: 200 }
+        priority: { $ref: "#/components/schemas/Priority" }
+        tags: { type: array, maxItems: 50, items: { type: string, maxLength: 200 } }
+        link: { type: string, format: uri, nullable: true }
+        archived: { type: boolean }
+    Headers:
+      type: object
+      description: Nome só [A-Za-z0-9-], valor até 2000. Cabeçalho sensível (authorization, token, secret, key, cookie, password) exige referência `env:NOME`.
+      additionalProperties: { type: string, maxLength: 2000 }
+    OutboundCall:
+      type: object
+      required: [name, mode, url]
+      description: Chamada de saída (remediação). `mode` webhook exige método POST e nenhum `bodyTemplate`.
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        mode: { type: string, enum: [webhook, api] }
+        url: { type: string, format: uri, description: "http ou https, sem credenciais, e host na allowlist." }
+        method: { type: string, enum: [GET, POST, PUT, PATCH, DELETE], default: POST }
+        headers: { $ref: "#/components/schemas/Headers" }
+        bodyTemplate: { type: string, maxLength: 4000, nullable: true }
+        timeoutMs: { type: integer, minimum: 100, maximum: 15000, default: 5000 }
+        enabled: { type: boolean, default: true }
+        triggerStates: { type: array, minItems: 1, default: [alert], items: { $ref: "#/components/schemas/AlertState" } }
+    Remediation:
+      allOf:
+        - $ref: "#/components/schemas/OutboundCall"
+        - type: object
+          required: [id, method, headers, triggerStates, timeoutMs, enabled]
+          properties:
+            id: { type: integer }
+            method: { type: string, enum: [GET, POST, PUT, PATCH, DELETE] }
+            headers: { $ref: "#/components/schemas/Headers" }
+            triggerStates: { type: array, minItems: 1, items: { $ref: "#/components/schemas/AlertState" } }
+            timeoutMs: { type: integer }
+            enabled: { type: boolean }
+    RemediationRun:
+      type: object
+      required: [id, remediationId, alertId, triggerState, status, at]
+      properties:
+        id: { type: integer }
+        remediationId: { type: integer }
+        alertId: { type: integer }
+        eventId: { type: integer, nullable: true }
+        triggerState: { $ref: "#/components/schemas/AlertState" }
+        status: { type: string, enum: [success, failed, skipped] }
+        durationMs: { type: integer, nullable: true }
+        httpStatus: { type: integer, nullable: true }
+        error: { type: string, nullable: true }
+        at: { type: string, format: date-time }
+    AuditEntry:
+      type: object
+      required: [id, at, kind, actor]
+      properties:
+        id: { type: integer }
+        at: { type: string, format: date-time }
+        kind: { type: string, example: state_changed }
+        actor: { type: string }
+        alertId: { type: integer, nullable: true }
+        applicationId: { type: integer, nullable: true }
+        combinationId: { type: integer, nullable: true }
+        eventId: { type: integer, nullable: true }
+        fromState: { $ref: "#/components/schemas/NullableAlertState" }
+        toState: { $ref: "#/components/schemas/NullableAlertState" }
+        details: { type: object, additionalProperties: true }
+    AlertDetail:
+      type: object
+      required: [alert, remediations, runs, audit, journeys, pendingMute]
+      properties:
+        alert:
+          allOf:
+            - $ref: "#/components/schemas/AlertListItem"
+            - type: object
+              required: [tags, createdAt]
+              properties:
+                applicationId: { type: integer }
+                providerState: { type: string, nullable: true }
+                providerStateAt: { type: string, format: date-time, nullable: true }
+                mutedScope: { type: string, nullable: true }
+                muteReason: { type: string, nullable: true }
+                mutedBy: { type: string, nullable: true }
+                mutedAt: { type: string, format: date-time, nullable: true }
+                tags: { type: array, items: { type: string } }
+                link: { type: string, nullable: true }
+                lastEventAt: { type: string, format: date-time, nullable: true }
+                createdAt: { type: string, format: date-time }
+        remediations: { type: array, items: { $ref: "#/components/schemas/Remediation" } }
+        runs: { type: array, maxItems: 50, items: { $ref: "#/components/schemas/RemediationRun" } }
+        audit: { type: array, maxItems: 200, items: { $ref: "#/components/schemas/AuditEntry" } }
+        journeys: { type: array, items: { $ref: "#/components/schemas/JourneyRef" } }
+        pendingMute: { oneOf: [{ $ref: "#/components/schemas/MuteOperation" }], nullable: true }
+    SyncedState:
+      type: object
+      nullable: true
+      description: Estado informado pela fonte e aplicado ao alerta; nulo se não houve sincronização.
+      properties:
+        outcome: { type: string }
+        state: { $ref: "#/components/schemas/AlertState" }
+    MuteOperation:
+      type: object
+      required: [id, alertId, action, status, actor, createdAt]
+      properties:
+        id: { type: integer }
+        alertId: { type: integer }
+        action: { type: string, enum: [mute, unmute] }
+        status: { type: string }
+        actor: { type: string }
+        reason: { type: string, nullable: true }
+        minutes: { type: integer, nullable: true }
+        until: { type: string, format: date-time, nullable: true }
+        scope: { type: string, nullable: true }
+        allScopes: { type: boolean }
+        recovered: { type: boolean }
+        error: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+        finishedAt: { type: string, format: date-time, nullable: true }
+    Counts:
+      type: object
+      required: [ok, warn, alert, no_data]
+      properties:
+        ok: { type: integer }
+        warn: { type: integer }
+        alert: { type: integer }
+        no_data: { type: integer }
+    HealthSummary:
+      type: object
+      required: [name, counts, total, status, health, downgraded]
+      properties:
+        name: { type: string }
+        counts: { $ref: "#/components/schemas/Counts" }
+        total: { type: integer }
+        status: { $ref: "#/components/schemas/NullableAlertState" }
+        health: { type: integer, minimum: 0, maximum: 100, nullable: true, description: Índice ponderado pela prioridade; 100 = saudável. }
+        downgraded: { type: integer, description: Alertas em alert que não deixam vermelho por serem P4 ou P5. }
+        buckets:
+          type: array
+          items:
+            type: object
+            required: [state, n]
+            properties:
+              state: { $ref: "#/components/schemas/AlertState" }
+              priority: { $ref: "#/components/schemas/Priority" }
+              n: { type: integer }
+    JourneyRef:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        description: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+        applications: { type: array, items: { type: string }, description: Nomes das aplicações (resposta de criação). }
+    Journey:
+      allOf:
+        - type: object
+          required: [id, name]
+          properties:
+            id: { type: integer }
+            name: { type: string }
+            description: { type: string, nullable: true }
+        - type: object
+          required: [applications, counts, total, status, health, downgraded]
+          properties:
+            applications: { type: array, items: { $ref: "#/components/schemas/HealthSummary" } }
+            counts: { $ref: "#/components/schemas/Counts" }
+            total: { type: integer }
+            status: { $ref: "#/components/schemas/NullableAlertState" }
+            health: { type: integer, nullable: true }
+            downgraded: { type: integer }
+    RecentChange:
+      type: object
+      required: [id, at, alertId, alertName, application, toState]
+      properties:
+        id: { type: integer }
+        at: { type: string, format: date-time }
+        alertId: { type: integer }
+        alertName: { type: string }
+        application: { type: string }
+        fromState: { $ref: "#/components/schemas/NullableAlertState" }
+        toState: { $ref: "#/components/schemas/AlertState" }
+    CombinationRule: { type: string, enum: [and, or, at_least] }
+    CombinationState: { type: string, enum: [ok, pending, alert] }
+    CombinationBase:
+      type: object
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        description: { type: string, maxLength: 500, nullable: true }
+        rule: { $ref: "#/components/schemas/CombinationRule" }
+        minCount: { type: integer, minimum: 1, maximum: 20, nullable: true, description: "Obrigatório (e só aceito) com at_least, entre 1 e o número de componentes." }
+        durationSeconds: { type: integer, minimum: 0, maximum: 86400, description: 0 vai direto de ok para alert. }
+        alertIds: { type: array, minItems: 1, maxItems: 20, uniqueItems: true, items: { type: integer, minimum: 1 } }
+    CreateCombination:
+      allOf:
+        - $ref: "#/components/schemas/CombinationBase"
+        - type: object
+          required: [name, rule, durationSeconds, alertIds]
+          properties:
+            automations: { type: array, maxItems: 10, default: [], items: { $ref: "#/components/schemas/Automation" } }
+    UpdateCombination:
+      allOf:
+        - $ref: "#/components/schemas/CombinationBase"
+        - type: object
+          minProperties: 1
+          properties:
+            archived: { type: boolean }
+    Automation:
+      allOf:
+        - $ref: "#/components/schemas/OutboundCall"
+        - type: object
+          properties:
+            triggerStates: { type: array, minItems: 1, default: [alert], items: { type: string, enum: [alert, ok] } }
+    AutomationView:
+      allOf:
+        - $ref: "#/components/schemas/Automation"
+        - type: object
+          required: [id, method, headers, triggerStates, timeoutMs, enabled]
+          properties:
+            id: { type: integer }
+            combinationId: { type: integer }
+            method: { type: string, enum: [GET, POST, PUT, PATCH, DELETE] }
+            headers: { $ref: "#/components/schemas/Headers" }
+            triggerStates: { type: array, minItems: 1, items: { type: string, enum: [alert, ok] } }
+            timeoutMs: { type: integer }
+            enabled: { type: boolean }
+    CombinationComponent:
+      type: object
+      required: [id, name, application, state, stateChangedAt, muted, archived, alerting]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        application: { type: string }
+        state: { $ref: "#/components/schemas/AlertState" }
+        priority: { $ref: "#/components/schemas/Priority" }
+        stateChangedAt: { type: string, format: date-time }
+        muted: { type: boolean }
+        archived: { type: boolean }
+        alerting: { type: boolean, description: "state = alert, não arquivado e não silenciado." }
+    Combination:
+      allOf:
+        - $ref: "#/components/schemas/CombinationBase"
+        - type: object
+          required: [id, name, rule, durationSeconds, state, stateChangedAt]
+          properties:
+            id: { type: integer }
+            name: { type: string }
+            rule: { $ref: "#/components/schemas/CombinationRule" }
+            durationSeconds: { type: integer }
+            state: { $ref: "#/components/schemas/CombinationState" }
+            stateChangedAt: { type: string, format: date-time }
+            satisfiedSince: { type: string, format: date-time, nullable: true }
+            archivedAt: { type: string, format: date-time, nullable: true }
+    CombinationView:
+      description: Combinação com os componentes resolvidos (listagem e detalhe).
+      allOf:
+        - $ref: "#/components/schemas/Combination"
+        - type: object
+          required: [components, alertingCount, hasArchivedComponent]
+          properties:
+            components: { type: array, items: { $ref: "#/components/schemas/CombinationComponent" } }
+            alertingCount: { type: integer }
+            hasArchivedComponent: { type: boolean }
+    CombinationDetail:
+      allOf:
+        - $ref: "#/components/schemas/CombinationView"
+        - type: object
+          required: [automations, runs, audit]
+          properties:
+            automations: { type: array, items: { $ref: "#/components/schemas/AutomationView" } }
+            runs: { type: array, maxItems: 20, items: { $ref: "#/components/schemas/AutomationRun" } }
+            audit: { type: array, maxItems: 50, items: { $ref: "#/components/schemas/AuditEntry" } }
+    AutomationRun:
+      type: object
+      required: [id, automationId, combinationId, triggerState, status, at]
+      properties:
+        id: { type: integer }
+        automationId: { type: integer }
+        combinationId: { type: integer }
+        triggerState: { $ref: "#/components/schemas/CombinationState" }
+        status: { type: string, enum: [success, failed, skipped] }
+        httpStatus: { type: integer, nullable: true }
+        durationMs: { type: integer, nullable: true }
+        error: { type: string, nullable: true }
+        at: { type: string, format: date-time }
+    ReconcileOptions:
+      type: object
+      properties:
+        provider: { type: string, enum: [datadog], default: datadog }
+        dryRun: { type: boolean, default: false }
+        createMissing: { type: boolean, default: true }
+        remediate: { type: boolean, default: true }
+        tags: { type: array, maxItems: 10, default: [], items: { type: string, minLength: 1, maxLength: 200 } }
+        pageSize: { type: integer, minimum: 10, maximum: 1000, default: 100 }
+        maxPages: { type: integer, minimum: 1, maximum: 500, default: 200 }
+        trigger: { type: string, enum: [manual, schedule], default: manual }
+    ReconciliationRun:
+      type: object
+      required: [id, provider, trigger, actor, status, dryRun, startedAt]
+      properties:
+        id: { type: integer }
+        provider: { type: string }
+        trigger: { type: string, enum: [manual, schedule] }
+        actor: { type: string }
+        status: { type: string, enum: [running, succeeded, partial, failed] }
+        dryRun: { type: boolean }
+        options: { $ref: "#/components/schemas/ReconcileOptions" }
+        summary: { type: object, additionalProperties: true, description: Contagens e até 100 detalhes. }
+        rateLimit: { type: object, additionalProperties: true, nullable: true }
+        error: { type: string, nullable: true }
+        startedAt: { type: string, format: date-time }
+        finishedAt: { type: string, format: date-time, nullable: true }
+    Telemetry:
+      type: object
+      required: [db, webhookEnabled, alertsByState, providers, pendingMutes, recentRemediations, combinationsByState, version, uptimeMinutes]
+      properties:
+        db:
+          type: object
+          required: [up]
+          properties:
+            up: { type: boolean }
+            latencyMs: { type: number, nullable: true }
+        webhookEnabled: { type: boolean }
+        pool: { type: object, nullable: true, properties: { total: { type: integer }, idle: { type: integer }, acquired: { type: integer } } }
+        alertsByState: { type: object, additionalProperties: { type: integer } }
+        providers:
+          type: array
+          items:
+            type: object
+            required: [id, control, source]
+            properties:
+              id: { type: string }
+              control: { type: boolean }
+              source: { type: boolean }
+              lastEventAt: { type: string, format: date-time, nullable: true }
+        pendingMutes:
+          type: object
+          required: [count]
+          properties:
+            count: { type: integer }
+            oldestAt: { type: string, format: date-time, nullable: true }
+        lastReconciliation:
+          type: object
+          nullable: true
+          required: [id, provider, status, startedAt, dryRun]
+          properties:
+            id: { type: integer }
+            provider: { type: string }
+            status: { type: string, enum: [running, succeeded, partial, failed] }
+            startedAt: { type: string, format: date-time }
+            finishedAt: { type: string, format: date-time, nullable: true }
+            dryRun: { type: boolean }
+        recentRemediations:
+          type: object
+          required: [total, failed, skipped]
+          properties:
+            total: { type: integer }
+            failed: { type: integer }
+            skipped: { type: integer }
+        combinationsByState: { type: object, additionalProperties: { type: integer } }
+        combinationEvaluatorLastRunAt: { type: string, format: date-time, nullable: true, description: Nulo = nunca rodou; parado se passar de 120 s. }
+        version: { type: string }
+        uptimeMinutes: { type: integer }
+    HealthStatus:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, example: ok }
