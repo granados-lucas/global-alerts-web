@@ -79,7 +79,6 @@ export default async function AlertsPage({ searchParams }: { searchParams: Searc
                   <th scope="col" className={tableHead}>Estado</th>
                   <th scope="col" className={tableHead}>Alerta</th>
                   <th scope="col" className={tableHead}>Aplicação</th>
-                  <th scope="col" className={tableHead}>Prioridade</th>
                   <th scope="col" className={tableHead}>Desde</th>
                 </tr>
               </thead>
@@ -89,7 +88,6 @@ export default async function AlertsPage({ searchParams }: { searchParams: Searc
                     <td className={tableCell}><StateBadge state={a.state} /></td>
                     <td className={tableCell}><Link className="font-medium text-fg hover:text-accent-soft" href={`/alerts/${a.id}`}>{a.name}</Link> <MutedBadge mutedUntil={a.mutedUntil} /></td>
                     <td className={tableCell}><Link className={linkClass} href={`/applications/${encodeURIComponent(a.application)}`}>{a.application}</Link></td>
-                    <td className={`${tableCell} text-muted`}>{a.priority ? `P${a.priority}` : "—"}</td>
                     <td className={`${tableCell} font-mono text-xs text-muted`}>{formatTime(a.stateChangedAt)}</td>
                   </tr>
                 ))}

@@ -20,7 +20,7 @@ O CloudWatch não chama webhooks: o **alarme publica num tópico do SNS** e o SN
 2. Crie um tópico SNS (ou use o dos alarmes) e uma assinatura **HTTPS** com o endpoint `https://sns:<SEGREDO>@<host-do-global-alerts>/api/webhooks`. A aplicação precisa ser alcançável pela internet **neste caminho** (o SNS não suporta endpoints privados) e esse caminho fica fora do SSO.
 3. O SNS envia a confirmação; a aplicação a confirma (resposta `{"status":"handshake"}`). Se a confirmação falhar (502), o SNS tenta de novo.
 4. Em cada alarme, adicione o tópico como ação para **ALARM**, **OK** e **INSUFFICIENT_DATA**.
-5. Na **descrição do alarme**, inclua `service:<aplicação>` e, se quiser, `priority:<1 a 5>` (ex.: `service:checkout priority:2 CPU acima de 80%`). Sem `service:` a aplicação é `unassigned`; sem `priority:` não há prioridade (conta como P3).
+5. Na **descrição do alarme**, inclua `service:<aplicação>` e (ex.: `service:checkout CPU acima de 80%`). Sem `service:` a aplicação é `unassigned`.
 
 Cadastro manual (opcional): fonte **Amazon CloudWatch** e, no ID, o **ARN do alarme**.
 

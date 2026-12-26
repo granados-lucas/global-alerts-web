@@ -11,7 +11,7 @@ Este guia é para quem opera o Global Alerts. Ele explica o que é cada coisa, c
 | **Monitor** | O monitor ou alarme da ferramenta de origem. No Datadog, identificado pelo **ID numérico** (URL `.../monitors/<ID>`); no CloudWatch, pelo ARN do alarme; no AppDynamics, por `aplicação/regra de saúde`. |
 | **Alerta** | O monitor dentro do Global Alerts: uma máquina de estados (`ok`, `warn`, `alert`, `no_data`) com histórico. A chave é **fonte + ID do monitor**: o mesmo monitor nunca vira dois alertas, e o mesmo ID em fontes diferentes são alertas diferentes. |
 | **Aplicação** | O sistema a que o alerta pertence. Vem da tag **`service:`** do monitor. |
-| **Jornada** | Um fluxo de negócio (ex.: "Compra") formado por aplicações. A saúde da jornada é o pior estado dos alertas das aplicações dela, ponderado pela prioridade (ver "Prioridade e saúde"). |
+| **Jornada** | Um fluxo de negócio (ex.: "Compra") formado por aplicações. A saúde da jornada é o pior estado dos alertas das aplicações dela (ver "Saúde"). |
 | **Remediação** | Uma chamada (webhook ou API) que a aplicação faz quando o alerta entra em certos estados. |
 
 ```text
@@ -49,7 +49,7 @@ Há três caminhos. Escolha conforme a situação.
 
 ### 3.1 Descoberta automática (o mais simples)
 
-Depois de ligar o webhook (seção 4), **o primeiro evento de cada monitor cria o alerta sozinho**, com o nome, as tags, a prioridade e a aplicação que o Datadog enviou. Não há nada a cadastrar. Use esta opção quando você só quer enxergar os monitores.
+Depois de ligar o webhook (seção 4), **o primeiro evento de cada monitor cria o alerta sozinho**, com o nome, as tags e a aplicação que o Datadog enviou. Não há nada a cadastrar. Use esta opção quando você só quer enxergar os monitores.
 
 Desvantagem: o alerta só aparece depois que o monitor mudar de estado pelo menos uma vez. Para importar todos os monitores de uma vez, use a **reconciliação** (seção 7).
 
@@ -63,7 +63,6 @@ Use quando quiser registrar o monitor **antes** do primeiro webhook ou configura
 | **ID do monitor na fonte** | O ID do monitor na fonte escolhida (Datadog: o número da URL `.../monitors/<ID>`; CloudWatch: o ARN do alarme; AppDynamics: `aplicação/regra`). **Tem que ser o ID real**: é por ele que os webhooks encontram o alerta; a tela mostra a dica da fonte escolhida. |
 | **Nome** | Qualquer nome. O Datadog o atualiza quando enviar eventos. |
 | **Aplicação** | O mesmo valor da tag `service:` do monitor (ex.: `checkout`). |
-| **Prioridade** (opcional) | P1 a P5. |
 | **Tags** (opcional) | Separadas por vírgula. |
 | **Link do monitor** (opcional) | URL `http(s)` do monitor no Datadog. |
 | **Remediação automática** (opcional) | Ver seção 6. |
@@ -82,7 +81,6 @@ curl -X POST http://localhost:3000/api/alerts \
     "externalId": "1234567",
     "name": "Checkout: taxa de erro alta",
     "application": "checkout",
-    "priority": 2,
     "tags": ["service:checkout", "env:prod"],
     "link": "https://app.datadoghq.com/monitors/1234567"
   }'
@@ -90,7 +88,7 @@ curl -X POST http://localhost:3000/api/alerts \
 
 `provider` assume `datadog`; use `cloudwatch`, `appdynamics` ou `generic` para as outras fontes (qualquer outro valor responde `400`). Respostas: `201` criado, `400` entrada inválida (a resposta lista os campos), `409` já existe.
 
-Outras operações (todas auditadas): `GET /api/alerts` (filtros `state`, `application`, `search`, `limit`, `before`), `GET /api/alerts/{id}`, `PATCH /api/alerts/{id}` (nome, prioridade, tags, link, `archived`), `DELETE /api/alerts/{id}` (arquiva; o histórico permanece) e `POST /api/alerts/{id}/remediations`.
+Outras operações (todas auditadas): `GET /api/alerts` (filtros `state`, `application`, `search`, `limit`, `before`), `GET /api/alerts/{id}`, `PATCH /api/alerts/{id}` (nome, tags, link, `archived`), `DELETE /api/alerts/{id}` (arquiva; o histórico permanece) e `POST /api/alerts/{id}/remediations`.
 
 ## 4. Ligar um alerta ao Datadog: o webhook
 
@@ -116,7 +114,6 @@ No Datadog: **Integrations → Webhooks → New** (a integração Webhooks preci
   "monitor_name": "$ALERT_TITLE",
   "transition": "$ALERT_TRANSITION",
   "alert_type": "$ALERT_TYPE",
-  "priority": "$ALERT_PRIORITY",
   "tags": "$TAGS",
   "last_updated": "$LAST_UPDATED",
   "link": "$LINK"
@@ -149,7 +146,7 @@ Em **cada monitor** que deve aparecer no Global Alerts:
 | `transition` / `alert_type` | decidir o novo estado (tabela de equivalência na tela **Máquina de estados**) |
 | `last_updated` | ordenar: evento mais antigo que o último aplicado é descartado |
 | `tags` | aplicação (`service:`), tags do alerta |
-| `monitor_name`, `priority`, `link` | nome, prioridade e link do alerta |
+| `monitor_name`, `link` | nome e link do alerta |
 
 Se o monitor ainda não existe como alerta, ele é criado; se existe (por cadastro manual), é atualizado. Os dois casos usam o mesmo ID, por isso o ID tem de ser exato.
 
@@ -161,7 +158,7 @@ Se o monitor ainda não existe como alerta, ele é criado; se existe (por cadast
 curl -i -X POST https://<endereço>/api/webhooks \
   -H "content-type: application/json" \
   -H "x-webhook-secret: <WEBHOOK_SECRET>" \
-  -d '{"source":"datadog","event_id":"teste-1","monitor_id":"1234567","monitor_name":"Teste","transition":"Triggered","alert_type":"error","priority":"P2","tags":"service:checkout","last_updated":"1767225600000","link":""}'
+  -d '{"source":"datadog","event_id":"teste-1","monitor_id":"1234567","monitor_name":"Teste","transition":"Triggered","alert_type":"error","tags":"service:checkout","last_updated":"1767225600000","link":""}'
 ```
 
 Resposta esperada: `200 {"status":"applied","alertId":…,"state":"alert"}`. Repetir o mesmo comando devolve `{"status":"duplicate"}`.
@@ -201,16 +198,14 @@ No cadastro manual (**Novo alerta**) escolha a **fonte**; o ID do monitor depend
 - A **aplicação** é criada automaticamente a partir da tag `service:`.
 - Para agrupar aplicações em um fluxo de negócio, use **Nova jornada** (`/journeys/new`): nome, descrição e as aplicações (marque as existentes ou digite novas separadas por vírgula). Uma aplicação pode estar em **várias** jornadas.
 - Pela API: `POST /api/journeys` com `{"name":"Compra","description":"...","applications":["checkout","payments"]}`; troque as aplicações com `PUT /api/journeys/{id}/applications`.
-- O mapa (`/`) mostra cada jornada com a cor do pior estado entre os alertas das aplicações dela (com o rebaixamento por prioridade) e o índice de saúde. Aplicações fora de qualquer jornada aparecem no grupo "Sem jornada".
+- O mapa (`/`) mostra cada jornada com a cor do pior estado entre os alertas das aplicações dela e o índice de saúde. Aplicações fora de qualquer jornada aparecem no grupo "Sem jornada".
 
-### Prioridade e saúde (o peso do alerta)
+### Saúde
 
-A **prioridade** do alerta (P1 a P5; no Datadog, 1 é a mais alta) é o seu **peso**: P1=16, P2=8, P3=4, P4=2, P5=1; alerta sem prioridade conta como P3. Ela define dois resultados em cada aplicação e jornada:
+Todo alerta pesa igual. A saúde de cada aplicação e jornada tem dois resultados:
 
-- **Cor:** o pior estado dos alertas, com **rebaixamento**: um alerta em Alerta só deixa o item **vermelho** se for P1, P2, P3 ou sem prioridade; P4 e P5 em Alerta deixam **âmbar**. A tela mostra quantos foram rebaixados.
-- **Índice de saúde (0 a 100%)**: média ponderada pelo peso (ok 0, sem dados 25%, aviso 50%, alerta 100% de desconto). Um P1 em Alerta derruba o índice muito mais que um P5.
-
-Onde a prioridade vem: do campo **Prioridade** no cadastro, do `priority` do webhook (`$ALERT_PRIORITY`) ou do `PATCH /api/alerts/{id}`; mudar a prioridade muda a cor na próxima leitura. Defina a prioridade nos monitores do Datadog para o mapa refletir a importância de cada um.
+- **Cor:** o pior estado entre os alertas (Alerta, depois Aviso, Sem dados, OK).
+- **Índice de saúde (0 a 100%)**: 100% menos o desconto médio por alerta (ok 0, sem dados 25%, aviso 50%, alerta 100%).
 
 ## 6. Remediação: acionar outra ferramenta quando o alerta mudar de estado
 
@@ -223,12 +218,12 @@ Configure no cadastro do alerta (seção "Remediação automática") ou por `POS
 | **Dispara ao entrar em** | um ou mais estados (padrão: Alerta) |
 | **Timeout** | 100 ms a 15 s (padrão 5 s) |
 | **Headers** (tipo `api`) | JSON. **Segredos nunca em texto**: use `env:NOME` (a aplicação lê a variável `NOME` do ambiente na hora de chamar). Header sensível (`authorization`, `*token*`, `*key*`, `*secret*`, `cookie`, `password`) com valor literal é recusado |
-| **Corpo** (tipo `api`) | modelo com `{{alert.id}}`, `{{alert.name}}`, `{{alert.application}}`, `{{alert.state}}`, `{{alert.previous_state}}`, `{{alert.priority}}`, `{{alert.link}}`, `{{alert.tags}}` (valores já escapados para JSON; você escreve as aspas) |
+| **Corpo** (tipo `api`) | modelo com `{{alert.id}}`, `{{alert.name}}`, `{{alert.application}}`, `{{alert.state}}`, `{{alert.previous_state}}`, `{{alert.link}}`, `{{alert.tags}}` (valores já escapados para JSON; você escreve as aspas) |
 
 Payload padrão do tipo `webhook`:
 
 ```json
-{ "source": "global-alerts", "alert": { "id": 1, "name": "…", "application": "checkout", "state": "alert", "previous_state": "ok", "priority": 2, "tags": ["…"], "link": "…" }, "firedAt": "2026-…" }
+{ "source": "global-alerts", "alert": { "id": 1, "name": "…", "application": "checkout", "state": "alert", "previous_state": "ok", "tags": ["…"], "link": "…" }, "firedAt": "2026-…" }
 ```
 
 Cada execução (sucesso, falha ou pulada, com status HTTP e duração) aparece no detalhe do alerta e na auditoria. Uma tentativa por disparo, sem retry automático.
@@ -325,7 +320,7 @@ Uma automação é uma **chamada de saída** (webhook com o payload padrão, ou 
     "id": 7, "name": "Checkout fora", "state": "alert", "previous_state": "pending",
     "rule": "and", "min_count": null, "duration_seconds": 120, "since": "2026-11-06T10:00:00.000Z",
     "components": [
-      { "id": 12, "name": "Conversão A→B", "application": "checkout", "state": "alert", "since": "2026-11-06T09:58:10.000Z", "priority": 2 }
+      { "id": 12, "name": "Conversão A→B", "application": "checkout", "state": "alert", "since": "2026-11-06T09:58:10.000Z" }
     ]
   },
   "firedAt": "2026-11-06T10:02:05.000Z"

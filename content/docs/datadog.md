@@ -6,7 +6,7 @@ Estudo das APIs do Datadog feito em 2026-10-23 e como o Global Alerts as usa. Fo
 
 | Recurso | Fato documentado | Uso aqui |
 |---|---|---|
-| Webhooks (integração) | POST para a URL configurada; **payload JSON personalizável**; **headers personalizados** em JSON; variáveis como `$ID`, `$ALERT_ID`, `$ALERT_TITLE`, `$ALERT_TRANSITION`, `$ALERT_TYPE`, `$ALERT_PRIORITY`, `$TAGS`, `$LAST_UPDATED` (epoch ms), `$LINK`, `$ORG_ID` | Entrada de eventos (`POST /api/webhooks`, com `"source": "datadog"`) |
+| Webhooks (integração) | POST para a URL configurada; **payload JSON personalizável**; **headers personalizados** em JSON; variáveis como `$ID`, `$ALERT_ID`, `$ALERT_TITLE`, `$ALERT_TRANSITION`, `$ALERT_TYPE`, `$TAGS`, `$LAST_UPDATED` (epoch ms), `$LINK`, `$ORG_ID` | Entrada de eventos (`POST /api/webhooks`, com `"source": "datadog"`) |
 | Disparo | Citar `@webhook-<nome>` na mensagem do monitor | Configuração em cada monitor (ou em template) |
 | Autenticação | Basic na URL (`https://user:pass@host`), **custom headers**, OAuth 2.0 | **Header `X-Webhook-Secret`** com o `WEBHOOK_SECRET` (o mesmo para todas as ferramentas), comparado em tempo constante |
 | Reentrega | Só em **erro interno ou resposta 5xx**; **timeout de 15 s**; **5 tentativas** | Responder rápido; 2xx para duplicata; 4xx só quando reenviar não adianta; 5xx só em falha transitória |
@@ -31,7 +31,6 @@ Em **Integrations → Webhooks → New**:
   "monitor_name": "$ALERT_TITLE",
   "transition": "$ALERT_TRANSITION",
   "alert_type": "$ALERT_TYPE",
-  "priority": "$ALERT_PRIORITY",
   "tags": "$TAGS",
   "last_updated": "$LAST_UPDATED",
   "link": "$LINK"
@@ -45,7 +44,6 @@ Em cada monitor, inclua `@webhook-global-alerts` na mensagem **e** use a tag `se
 - **Identidade e idempotência:** `event_id` (`$ID`, id do evento do Datadog) é a chave única; reentregas respondem 200 `duplicate` sem duplicar a transição.
 - **Ordem:** `last_updated` (`$LAST_UPDATED`) é comparado ao último evento aplicado do monitor; evento mais antigo é gravado como `stale` e não altera o estado (as entregas não têm garantia de ordem).
 - **Transição → evento interno** (`mapTransition`): contém `recover` → `recovered`; `no data` → `data_missing`; `warn` → `warned`; `trigger` (inclui `Re-Triggered`) → `triggered`. Sem transição reconhecida, usa `alert_type`: `success`→`recovered`, `warning`→`warned`, `error`→`triggered`. Sem nada reconhecível, o evento é gravado como `ignored`.
-- **Prioridade:** `P1`..`P5` ou `1`..`5`; qualquer outro valor vira "sem prioridade".
 - **Link:** só `http(s)` é aceito (vira `href` na interface).
 
 ## Riscos e pontos a validar

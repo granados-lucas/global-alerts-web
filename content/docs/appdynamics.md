@@ -23,13 +23,11 @@ Uma **política** do AppDynamics dispara uma **ação de requisição HTTP** com
   "health_rule": "${latestEvent.healthRule.name}",
   "policy": "${policy.name}",
   "event_time": "${latestEvent.eventTime}",
-  "link": "${latestEvent.deepLink}",
-  "priority": "2"
+  "link": "${latestEvent.deepLink}"
 }
 ```
 
 3. Crie uma **ação** com esse modelo e ligue-a à política, para os gatilhos de **violação de regra de saúde** (abertura, continuação, subida/descida de severidade e encerramento).
-4. **Prioridade:** o AppDynamics não tem prioridade de alerta. Ela é o valor fixo `"priority"` do modelo: crie **um modelo por prioridade** (P1…P5) e use o que convém a cada política. Sem prioridade conta como P3.
 
 Cadastro manual (opcional): fonte **AppDynamics** e, no ID, `<aplicação>/<nome da regra de saúde>`.
 

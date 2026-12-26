@@ -9,7 +9,7 @@ info:
 
     Convenções: JSON; sem cache; identidade pelo cabeçalho do SSO (`AUTH_USER_HEADER`, padrão `x-forwarded-email`),
     usada só para a auditoria; nenhuma rota de gestão tem token; corpo de entrada até 64 KB.
-    **A prioridade do alerta é opcional** (ausente ou `null`); para a saúde, sem prioridade conta como P3.
+    Alertas não têm prioridade: todo alerta pesa igual na saúde (a cor é o pior estado).
 servers:
   - url: /
 tags:
@@ -622,12 +622,6 @@ components:
               message: { type: string }
     AlertState: { type: string, enum: [ok, warn, alert, no_data] }
     NullableAlertState: { type: string, nullable: true, enum: [ok, warn, alert, no_data, null] }
-    Priority:
-      type: integer
-      minimum: 1
-      maximum: 5
-      nullable: true
-      description: Opcional. 1 é a mais alta. Ausente ou null conta como P3 na saúde.
     Provider: { type: string, enum: [datadog, cloudwatch, appdynamics, generic] }
     WebhookResult:
       type: object
@@ -644,7 +638,6 @@ components:
         id: { type: integer }
         name: { type: string }
         state: { $ref: "#/components/schemas/AlertState" }
-        priority: { $ref: "#/components/schemas/Priority" }
         application: { type: string }
         provider: { $ref: "#/components/schemas/Provider" }
         externalId: { type: string }
@@ -659,7 +652,6 @@ components:
         externalId: { type: string, minLength: 1, maxLength: 200 }
         name: { type: string, minLength: 1, maxLength: 200 }
         application: { type: string, minLength: 1, maxLength: 100 }
-        priority: { $ref: "#/components/schemas/Priority" }
         tags: { type: array, maxItems: 50, default: [], items: { type: string, maxLength: 200 } }
         link: { type: string, format: uri, nullable: true, description: Só http ou https. }
         remediations: { type: array, maxItems: 10, default: [], items: { $ref: "#/components/schemas/OutboundCall" } }
@@ -668,7 +660,6 @@ components:
       minProperties: 1
       properties:
         name: { type: string, minLength: 1, maxLength: 200 }
-        priority: { $ref: "#/components/schemas/Priority" }
         tags: { type: array, maxItems: 50, items: { type: string, maxLength: 200 } }
         link: { type: string, format: uri, nullable: true }
         archived: { type: boolean }
@@ -792,23 +783,13 @@ components:
         no_data: { type: integer }
     HealthSummary:
       type: object
-      required: [name, counts, total, status, health, downgraded]
+      required: [name, counts, total, status, health]
       properties:
         name: { type: string }
         counts: { $ref: "#/components/schemas/Counts" }
         total: { type: integer }
         status: { $ref: "#/components/schemas/NullableAlertState" }
-        health: { type: integer, minimum: 0, maximum: 100, nullable: true, description: Índice ponderado pela prioridade; 100 = saudável. }
-        downgraded: { type: integer, description: Alertas em alert que não deixam vermelho por serem P4 ou P5. }
-        buckets:
-          type: array
-          items:
-            type: object
-            required: [state, n]
-            properties:
-              state: { $ref: "#/components/schemas/AlertState" }
-              priority: { $ref: "#/components/schemas/Priority" }
-              n: { type: integer }
+        health: { type: integer, minimum: 0, maximum: 100, nullable: true, description: Índice de saúde; 100 = saudável. }
     JourneyRef:
       type: object
       required: [id, name]
@@ -827,14 +808,13 @@ components:
             name: { type: string }
             description: { type: string, nullable: true }
         - type: object
-          required: [applications, counts, total, status, health, downgraded]
+          required: [applications, counts, total, status, health]
           properties:
             applications: { type: array, items: { $ref: "#/components/schemas/HealthSummary" } }
             counts: { $ref: "#/components/schemas/Counts" }
             total: { type: integer }
             status: { $ref: "#/components/schemas/NullableAlertState" }
             health: { type: integer, nullable: true }
-            downgraded: { type: integer }
     RecentChange:
       type: object
       required: [id, at, alertId, alertName, application, toState]
@@ -898,7 +878,6 @@ components:
         name: { type: string }
         application: { type: string }
         state: { $ref: "#/components/schemas/AlertState" }
-        priority: { $ref: "#/components/schemas/Priority" }
         stateChangedAt: { type: string, format: date-time }
         muted: { type: boolean }
         archived: { type: boolean }

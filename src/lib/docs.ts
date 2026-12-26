@@ -9,7 +9,7 @@ export type DocGroup = "Manual" | "Integrações" | "Operação";
 export type DocEntry = { slug: string; title: string; description: string; file: string; group: DocGroup; /** Nomes antigos do arquivo, usados nos links entre documentos. */ aliases?: string[] };
 
 export const DOCS: DocEntry[] = [
-  { slug: "manual", title: "Manual de uso", description: "Colocar no ar, criar alertas, ligar as ferramentas, jornadas, prioridades, remediação e silêncio.", file: "content/docs/manual.md", group: "Manual", aliases: ["guia-de-uso.md"] },
+  { slug: "manual", title: "Manual de uso", description: "Colocar no ar, criar alertas, ligar as ferramentas, jornadas, remediação e silêncio.", file: "content/docs/manual.md", group: "Manual", aliases: ["guia-de-uso.md"] },
   { slug: "datadog", title: "Datadog", description: "Webhook, silenciar monitores, reconciliação, limites de uso e o que não foi verificado.", file: "content/docs/datadog.md", group: "Integrações" },
   { slug: "cloudwatch", title: "Amazon CloudWatch", description: "Alarmes pela assinatura HTTPS do SNS, confirmação automática e riscos.", file: "content/docs/cloudwatch.md", group: "Integrações" },
   { slug: "appdynamics", title: "AppDynamics", description: "Ação de requisição HTTP, modelo de payload, tipos de evento e riscos.", file: "content/docs/appdynamics.md", group: "Integrações" },

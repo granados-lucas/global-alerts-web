@@ -5,7 +5,6 @@ export type FormValues = {
   externalId: string;
   name: string;
   application: string;
-  priority: string;
   tags: string;
   link: string;
   remediate: boolean;
@@ -24,7 +23,6 @@ export const emptyValues: FormValues = {
   externalId: "",
   name: "",
   application: "",
-  priority: "",
   tags: "",
   link: "",
   remediate: false,
@@ -59,7 +57,6 @@ export function buildCreatePayload(v: FormValues): { ok: true; body: unknown } |
       externalId: v.externalId.trim(),
       name: v.name.trim(),
       application: v.application.trim(),
-      priority: v.priority ? Number(v.priority) : null,
       tags: v.tags.split(",").map((t) => t.trim()).filter(Boolean),
       link: v.link.trim() || null,
       remediations: v.remediate

@@ -14,7 +14,6 @@ Para qualquer ferramenta sem adaptador: um script, um proxy do Alertmanager, um 
   "occurred_at": "2026-03-01T10:00:00Z",
   "application": "pagamentos",
   "tags": ["env:prod", "team:pay"],
-  "priority": "P2",
   "link": "https://painel.exemplo/alertas/fila-pagamentos-cheia"
 }
 ```
@@ -27,7 +26,6 @@ Para qualquer ferramenta sem adaptador: um script, um proxy do Alertmanager, um 
 | `state` | **obrigatório**: `ok`, `warn`, `alert` ou `no_data` |
 | `occurred_at` | opcional (ISO ou epoch em ms); eventos mais antigos que o último aplicado são descartados (`stale`). Sem ele vale o horário de recebimento |
 | `application` | opcional; sem ele vem da tag `service:` (ou `app:`/`application:`); sem nenhum, `unassigned` |
-| `priority` | opcional, `1` a `5` ou `P1` a `P5` |
 | `link` | opcional; só `http(s)` |
 
 Exemplo:

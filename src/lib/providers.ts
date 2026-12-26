@@ -40,7 +40,7 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
       row("ALARM", "alert", "O limite foi ultrapassado."),
       row("INSUFFICIENT_DATA", "no_data", "Dados insuficientes para avaliar (falta de métrica ou alarme recém-criado)."),
     ],
-    notes: ["O corpo do SNS não é personalizável, então não leva o campo source: o envelope é reconhecido. O CloudWatch não tem estado de aviso: nunca produz Aviso. A aplicação vem do texto service:nome na descrição do alarme e a prioridade de priority:N."],
+    notes: ["O corpo do SNS não é personalizável, então não leva o campo source: o envelope é reconhecido. O CloudWatch não tem estado de aviso: nunca produz Aviso. A aplicação vem do texto service:nome na descrição do alarme."],
   },
   appdynamics: {
     id: "appdynamics",
@@ -58,7 +58,7 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
       row("POLICY_CANCELED_WARNING", "ok", "A violação de aviso foi cancelada (nome não listado na documentação)."),
       row("POLICY_CANCELED_CRITICAL", "ok", "A violação crítica foi cancelada (nome não listado na documentação)."),
     ],
-    notes: ["Tipo de evento desconhecido mantém o estado atual. O AppDynamics não tem estado \"sem dados\" nas políticas; a prioridade é fixa no modelo da ação (um modelo por prioridade)."],
+    notes: ["Tipo de evento desconhecido mantém o estado atual. O AppDynamics não tem estado \"sem dados\" nas políticas."],
   },
   generic: {
     id: "generic",

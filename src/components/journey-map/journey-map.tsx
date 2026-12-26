@@ -109,7 +109,7 @@ export function JourneyMap({ journeys, unassigned }: Props) {
                     </h3>
                     <p className="text-xs text-muted">
                       {j.applications.length} aplicações · {j.total} alertas
-                      {j.counts.alert > 0 && ` · ${j.counts.alert} em alerta${j.downgraded > 0 ? ` (${j.downgraded} de baixa prioridade)` : ""}`}
+                      {j.counts.alert > 0 && ` · ${j.counts.alert} em alerta`}
                       {j.counts.warn > 0 && ` · ${j.counts.warn} aviso`}
                       {j.health !== null && ` · saúde ${j.health}%`}
                     </p>

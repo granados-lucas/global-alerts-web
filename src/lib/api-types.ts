@@ -1548,8 +1548,6 @@ export interface components {
         AlertState: "ok" | "warn" | "alert" | "no_data";
         /** @enum {string|null} */
         NullableAlertState: "ok" | "warn" | "alert" | "no_data" | null;
-        /** @description Opcional. 1 é a mais alta. Ausente ou null conta como P3 na saúde. */
-        Priority: number | null;
         /** @enum {string} */
         Provider: "datadog" | "cloudwatch" | "appdynamics" | "generic";
         WebhookResult: {
@@ -1563,7 +1561,6 @@ export interface components {
             id: number;
             name: string;
             state: components["schemas"]["AlertState"];
-            priority?: components["schemas"]["Priority"];
             application: string;
             provider: components["schemas"]["Provider"];
             externalId: string;
@@ -1579,7 +1576,6 @@ export interface components {
             externalId: string;
             name: string;
             application: string;
-            priority?: components["schemas"]["Priority"];
             /** @default [] */
             tags: string[];
             /**
@@ -1592,7 +1588,6 @@ export interface components {
         };
         UpdateAlert: {
             name?: string;
-            priority?: components["schemas"]["Priority"];
             tags?: string[];
             /** Format: uri */
             link?: string | null;
@@ -1730,15 +1725,8 @@ export interface components {
             counts: components["schemas"]["Counts"];
             total: number;
             status: components["schemas"]["NullableAlertState"];
-            /** @description Índice ponderado pela prioridade; 100 = saudável. */
+            /** @description Índice de saúde; 100 = saudável. */
             health: number | null;
-            /** @description Alertas em alert que não deixam vermelho por serem P4 ou P5. */
-            downgraded: number;
-            buckets?: {
-                state: components["schemas"]["AlertState"];
-                priority?: components["schemas"]["Priority"];
-                n: number;
-            }[];
         };
         JourneyRef: {
             id: number;
@@ -1759,7 +1747,6 @@ export interface components {
             total: number;
             status: components["schemas"]["NullableAlertState"];
             health: number | null;
-            downgraded: number;
         };
         RecentChange: {
             id: number;
@@ -1815,7 +1802,6 @@ export interface components {
             name: string;
             application: string;
             state: components["schemas"]["AlertState"];
-            priority?: components["schemas"]["Priority"];
             /** Format: date-time */
             stateChangedAt: string;
             muted: boolean;

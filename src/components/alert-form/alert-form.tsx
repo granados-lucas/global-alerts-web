@@ -91,17 +91,9 @@ export function AlertForm() {
           <Field label="Aplicação" hint="Mesmo valor que a fonte informa nos eventos (no Datadog, a tag service:).">
             <input required className={field} value={values.application} onChange={(e) => set("application", e.target.value)} />
           </Field>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Prioridade">
-              <select className={field} value={values.priority} onChange={(e) => set("priority", e.target.value)}>
-                <option value="">Sem prioridade</option>
-                {[1, 2, 3, 4, 5].map((p) => <option key={p} value={p}>P{p}</option>)}
-              </select>
-            </Field>
-            <Field label="Tags (separadas por vírgula)">
-              <input className={field} value={values.tags} onChange={(e) => set("tags", e.target.value)} />
-            </Field>
-          </div>
+          <Field label="Tags (separadas por vírgula)">
+            <input className={field} value={values.tags} onChange={(e) => set("tags", e.target.value)} />
+          </Field>
           <Field label="Link do monitor (opcional)">
             <input type="url" className={field} value={values.link} onChange={(e) => set("link", e.target.value)} />
           </Field>

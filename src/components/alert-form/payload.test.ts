@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { buildCreatePayload, emptyValues, type FormValues } from "./payload";
 
-const base: FormValues = { ...emptyValues, externalId: " 123 ", name: " Latência ", application: "checkout", tags: "a, b,,c", priority: "2" };
+const base: FormValues = { ...emptyValues, externalId: " 123 ", name: " Latência ", application: "checkout", tags: "a, b,,c" };
 
 describe("buildCreatePayload", () => {
   it("monta um alerta sem remediação", () => {
     expect(buildCreatePayload(base)).toEqual({
       ok: true,
-      body: { provider: "datadog", externalId: "123", name: "Latência", application: "checkout", priority: 2, tags: ["a", "b", "c"], link: null, remediations: [] },
+      body: { provider: "datadog", externalId: "123", name: "Latência", application: "checkout", tags: ["a", "b", "c"], link: null, remediations: [] },
     });
   });
 
